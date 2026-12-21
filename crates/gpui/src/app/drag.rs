@@ -107,7 +107,9 @@ impl App {
 
     /// Gets the cursor style of the currently active drag operation.
     pub fn active_drag_cursor_style(&self) -> Option<CursorStyle> {
-        self.drag.active.as_ref().and_then(|drag| drag.cursor_style)
+        self.drag
+            .active_payload()
+            .and_then(|drag| drag.cursor_style)
     }
 
     /// Stops active drag and clears any related effects.
