@@ -6222,6 +6222,60 @@ mod tests {
     }
 
     #[gpui::test]
+    fn tab_navigation_leaves_a_handle_tracked_by_nested_elements(cx: &mut TestAppContext) {
+        struct SharedHandle {
+            shared: FocusHandle,
+            other: FocusHandle,
+            inner_index: isize,
+            inner_is_stop: bool,
+        }
+
+        impl Render for SharedHandle {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                // Clones of a handle share its settings, so configure it separately for
+                // each element, right before the element tracks it.
+                let container = div().track_focus(&self.shared.clone().tab_index(0).tab_stop(true));
+                let inner = div().track_focus(
+                    &self
+                        .shared
+                        .clone()
+                        .tab_index(self.inner_index)
+                        .tab_stop(self.inner_is_stop),
+                );
+                container.child(div().track_focus(&self.other)).child(inner)
+            }
+        }
+
+        for (inner_index, inner_is_stop) in [(0, true), (2, true), (0, false), (2, false)] {
+            let (view, mut cx) = cx.add_window_view(|_, cx| SharedHandle {
+                shared: cx.focus_handle(),
+                other: cx.focus_handle().tab_index(1).tab_stop(true),
+                inner_index,
+                inner_is_stop,
+            });
+
+            cx.update(|window, cx| {
+                let (shared, other) =
+                    view.read_with(cx, |view, _| (view.shared.clone(), view.other.clone()));
+                window.draw(cx);
+
+                for navigate in [Window::focus_next, Window::focus_prev] {
+                    window.focus(&shared, cx);
+                    navigate(window, cx);
+                    assert!(other.is_focused(window), "{inner_index} {inner_is_stop}");
+
+                    navigate(window, cx);
+                    assert_eq!(
+                        shared.is_focused(window),
+                        inner_is_stop,
+                        "{inner_index} {inner_is_stop}"
+                    );
+                }
+            });
+        }
+    }
+
+    #[gpui::test]
     fn empty_scroll_container_does_not_scroll_by_its_padding(cx: &mut TestAppContext) {
         struct Viewport {
             handle: ScrollHandle,

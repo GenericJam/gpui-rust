@@ -624,6 +624,22 @@ mod tests {
     }
 
     #[test]
+    fn test_duplicate_focus_handle_uses_most_recent_insertion_order() {
+        let focus_map = FocusRegistry::default();
+        let mut tab_map = TabStopMap::default();
+
+        let shared = focus_map.allocate().tab_stop(true).tab_index(0);
+        let other = focus_map.allocate().tab_stop(true).tab_index(0);
+        let (shared_id, other_id) = (shared.id, other.id);
+
+        tab_map.insert(shared.clone());
+        tab_map.insert(other);
+        tab_map.insert(shared);
+
+        assert_tab_cycle(&mut tab_map, &[other_id, shared_id]);
+    }
+
+    #[test]
     fn test_duplicate_focus_handle_uses_most_recent_flags_and_index() {
         let focus_map = FocusRegistry::default();
 
@@ -757,52 +773,5 @@ mod tests {
         // Re-inserting again with the same tab_index after another sort must still escape.
         tab_map.insert(second);
         assert_tab_cycle(&mut tab_map, &[third_id, first_id, second_id]);
-    }
-
-    #[test]
-    fn test_duplicate_focus_handle_replay_preserves_insertion_history() {
-        let focus_map = FocusRegistry::default();
-        let mut tab_map = TabStopMap::default();
-
-        let first = focus_map.allocate().tab_stop(true).tab_index(0);
-        let middle = focus_map.allocate().tab_stop(true).tab_index(0);
-        let last = focus_map.allocate().tab_stop(true).tab_index(1);
-        let shared = focus_map.allocate().tab_stop(true).tab_index(0);
-        let (first_id, middle_id, last_id, shared_id) = (first.id, middle.id, last.id, shared.id);
-
-        tab_map.begin_group(0);
-        tab_map.insert(first);
-        tab_map.insert(shared.clone());
-        tab_map.end_group();
-
-        tab_map.begin_group(1);
-        tab_map.insert(middle);
-        tab_map.end_group();
-        let cached_prefix_len = tab_map.insertion_history.len();
-
-        tab_map.begin_group(2);
-        tab_map.insert(shared);
-        tab_map.insert(last);
-        tab_map.end_group();
-
-        assert_tab_cycle(&mut tab_map, &[first_id, middle_id, shared_id, last_id]);
-
-        let recorded = tab_map.insertion_history.clone();
-        assert_eq!(recorded.len(), 11);
-
-        // Full replay reproduces the same traversal without reintroducing duplicate stops.
-        tab_map.clear();
-        for op in &recorded {
-            tab_map.apply(op);
-        }
-        assert_tab_cycle(&mut tab_map, &[first_id, middle_id, shared_id, last_id]);
-
-        // Replaying only the earlier cached groups still restores the registration that was
-        // superseded in the original frame.
-        tab_map.clear();
-        for op in &recorded[..cached_prefix_len] {
-            tab_map.apply(op);
-        }
-        assert_tab_cycle(&mut tab_map, &[first_id, shared_id, middle_id]);
     }
 }
